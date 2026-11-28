@@ -25,6 +25,32 @@ tui() {
   ! grep -qE 'Illegal instruction|SIGILL|panic\(' "$log" && { [ $rc -eq 124 ] || [ $rc -eq 0 ]; } && [ "$bytes" -ge 200 ]
 }
 
+# STRESS=<n>: an intermittent abort, "Unexpected code block in DFG->FTL tier-up", was seen here in both apps, even in
+# `opencode --version`. Start each program n times with JavaScriptCore's top optimizing tier (FTL) on and n times with
+# it off and count the failures, and do the same with the previous builds (Bun 1.4.4) to see whether it is new.
+if [ "${STRESS:-0}" -gt 0 ]; then
+  step "stress: $STRESS starts each, FTL on and off"
+  old=$(mktemp -d)
+  base=https://github.com/Ulmaria/legacy-cpu-agents/releases/download
+  curl -fsSL "$base/opencode-v1.19.4-legacy/opencode-linux-x64-legacy.tar.gz" | tar -xz -C "$old" || true
+  curl -fsSL "$base/cline-v3.0.73-legacy/cline-linux-x64-legacy.tar.gz" | tar -xz -C "$old" || true
+  for app in opencode cline bun "$old/opencode" "$old/cli-linux-x64/bin/cline"; do
+    [ -x "$(command -v "$app")" ] || { echo "STRESS  $app  missing"; continue; }
+    for ftl in 1 0; do
+      bad=0 aborts=0
+      for i in $(seq 1 "$STRESS"); do
+        if ! BUN_JSC_useFTLJIT=$ftl timeout 120 "$app" --version >/tmp/stress.log 2>&1; then
+          bad=$((bad + 1))
+          grep -q 'tier-up' /tmp/stress.log && aborts=$((aborts + 1))
+          [ $bad -le 2 ] && head -c 300 /tmp/stress.log && echo
+        fi
+      done
+      echo "STRESS  $app  FTL=$ftl  failed $bad of $STRESS (tier-up aborts: $aborts)"
+    done
+  done
+  exit 0
+fi
+
 step "versions"
 check "bun --version" bun --version
 check "opencode --version" opencode --version
@@ -93,21 +119,6 @@ check "cline hub status" bash -c 'cline hub status | tee /dev/stderr | grep -q "
 cline hub stop || true
 mkdir -p "$work/proj" && cd "$work/proj" || exit 1
 check "cline TUI stays up and draws" tui 150 cline
-# STRESS=<n>: repeat the full-screen interfaces n times with JavaScriptCore's top optimizing tier (FTL) on and n
-# times with it off, and count the failures of each. An intermittent "Unexpected code block in DFG->FTL tier-up"
-# abort was seen once in Cline here; this measures how often, and whether FTL off avoids it.
-if [ "${STRESS:-0}" -gt 0 ]; then
-  step "stress: $STRESS runs each, FTL on and off"
-  for app in cline "opencode --standalone"; do
-    for ftl in 1 0; do
-      bad=0
-      for i in $(seq 1 "$STRESS"); do
-        BUN_JSC_useFTLJIT=$ftl tui 120 $app >"/tmp/stress.$i.log" 2>&1 || { bad=$((bad + 1)); tail -c 400 "/tmp/stress.$i.log"; echo; }
-      done
-      echo "STRESS  $app  FTL=$ftl  failed $bad of $STRESS"
-    done
-  done
-fi
 
 echo
 [ $failed -eq 0 ] && echo "ALL PASSED" || echo "SOME FAILED"

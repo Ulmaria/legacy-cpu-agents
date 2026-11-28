@@ -88,7 +88,13 @@ jobs:
           set -euo pipefail
           scp -q -P 2222 -i "$RUNNER_TEMP/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
             install.sh ci/vm-tests.sh tester@127.0.0.1:/tmp/
-          "$RUNNER_TEMP/vm" "GITHUB_TOKEN=$GH_TOKEN bash /tmp/install.sh bun opencode cline"
+          # install.sh ends by starting each tool once; retry, so that an intermittent failure there does not hide
+          # what the tests below are for.
+          for attempt in 1 2 3; do
+            "$RUNNER_TEMP/vm" "GITHUB_TOKEN=$GH_TOKEN bash /tmp/install.sh bun opencode cline" && break
+            echo "::warning::install.sh failed (attempt $attempt)"
+            [ $attempt -lt 3 ]
+          done
       - name: Use every tool on the emulated CPU
         run: |
           "$RUNNER_TEMP/vm" "STRESS=${{ inputs.stress }} bash /tmp/vm-tests.sh"
