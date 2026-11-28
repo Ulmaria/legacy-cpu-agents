@@ -9,13 +9,13 @@ on:
       bun_version:
         description: "Legacy Bun release to build with (bun-v<version>-legacy)"
         required: true
-        default: "1.4.4"
+        default: "1.4.5"
       opencode_version:
         description: "opencode release (anomalyco/opencode tag v<version>); empty to skip"
-        default: "1.19.4"
+        default: "1.19.6"
       cline_version:
         description: "Cline CLI release (cline/cline tag cli-v<version>); empty to skip"
-        default: "3.0.73"
+        default: "3.0.76"
 
 permissions:
   contents: write

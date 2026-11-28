@@ -2,14 +2,14 @@
 # Install opencode, Cline CLI and Bun built for old x86-64 CPUs (Core 2, Pentium Dual-Core, Celeron, Athlon 64 X2,
 # Phenom II, ...), and make the Antigravity CLI usable on them.
 #
-#   curl -fsSL https://raw.githubusercontent.com/abderrahmane-harouat/legacy-cpu-agents/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Ulmaria/legacy-cpu-agents/main/install.sh | bash
 #   curl -fsSL .../install.sh | bash -s -- opencode cline      # only some of: bun opencode cline agy
 #
 # Installs into ~/.local/bin (override with LEGACY_BIN_DIR). Any x86_64 Linux with glibc 2.17+: Debian/Ubuntu/Mint,
 # Arch, Fedora and openSUSE get QEMU (for agy) from their package manager when it is needed.
 set -euo pipefail
 
-REPO=abderrahmane-harouat/legacy-cpu-agents
+REPO=Ulmaria/legacy-cpu-agents
 BIN=${LEGACY_BIN_DIR:-$HOME/.local/bin}
 SHARE=${LEGACY_SHARE_DIR:-$HOME/.local/share/legacy-cpu-agents}
 tools=("$@")

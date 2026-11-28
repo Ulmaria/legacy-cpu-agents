@@ -64,13 +64,13 @@ Any 64-bit (x86_64) Linux: Debian, Ubuntu, Mint, Arch Linux, Fedora, openSUSE...
 **1. Run the installer**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/abderrahmane-harouat/legacy-cpu-agents/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Ulmaria/legacy-cpu-agents/main/install.sh | bash
 ```
 
 That installs all four: `bun`, `opencode`, `cline` and `agy`. For only some of them, list them at the end:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/abderrahmane-harouat/legacy-cpu-agents/main/install.sh | bash -s -- opencode cline
+curl -fsSL https://raw.githubusercontent.com/Ulmaria/legacy-cpu-agents/main/install.sh | bash -s -- opencode cline
 ```
 
 **2. Open a new terminal**
