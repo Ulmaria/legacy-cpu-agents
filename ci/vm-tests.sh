@@ -34,7 +34,19 @@ if [ "${STRESS:-0}" -gt 0 ]; then
   base=https://github.com/Ulmaria/legacy-cpu-agents/releases/download
   curl -fsSL "$base/opencode-v1.19.4-legacy/opencode-linux-x64-legacy.tar.gz" | tar -xz -C "$old" || true
   curl -fsSL "$base/cline-v3.0.73-legacy/cline-linux-x64-legacy.tar.gz" | tar -xz -C "$old" || true
-  for app in opencode cline bun "$old/opencode" "$old/cli-linux-x64/bin/cline"; do
+  # On a CPU that can run them, the official builds too: if they fail the same way here, the cause is not our rebuild.
+  official=()
+  if grep -qw avx2 /proc/cpuinfo; then
+    mkdir -p "$old/official" && cd "$old/official" || exit 1
+    curl -fsSL https://github.com/anomalyco/opencode/releases/download/v2.4.2/opencode-linux-x64.tar.gz | tar -xz || true
+    curl -fsSL -o bun.zip https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip && python3 -c "import zipfile;zipfile.ZipFile('bun.zip').extractall('.')" && chmod +x bun-linux-x64/bun
+    oc=$(find . -name opencode -type f | head -1)
+    [ -n "$oc" ] && chmod +x "$oc" && official+=("$PWD/$oc")
+    [ -x bun-linux-x64/bun ] && official+=("$PWD/bun-linux-x64/bun")
+    cd - >/dev/null || exit 1
+    echo "official builds for comparison: ${official[*]}"
+  fi
+  for app in opencode cline bun "$old/opencode" "$old/cli-linux-x64/bin/cline" "${official[@]}"; do
     [ -x "$(command -v "$app")" ] || { echo "STRESS  $app  missing"; continue; }
     for ftl in 1 0; do
       bad=0 aborts=0
