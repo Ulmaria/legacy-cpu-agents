@@ -54,47 +54,57 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # Newest release whose tag starts with $1 (the API lists releases newest first).
+# The list is fetched once (prepare) and shared by every tool.
 latest_tag() {
-  curl -fsSL "https://api.github.com/repos/$REPO/releases?per_page=100" |
-    grep -o "\"tag_name\": *\"$1[^\"]*\"" | head -1 | cut -d'"' -f4
+  grep -o "\"tag_name\": *\"$1[^\"]*\"" "$tmp/releases.json" | head -1 | cut -d'"' -f4
 }
 
 # fetch <tag> <asset> <sums asset>: download into $tmp and check its sha256 against the release's sums file.
 fetch() {
   local base="https://github.com/$REPO/releases/download/$1"
-  curl -fL --retry 3 --progress-bar -o "$tmp/$2" "$base/$2"
+  curl -fsSL --retry 3 -o "$tmp/$2" "$base/$2"
   if curl -fsSL -o "$tmp/$3" "$base/$3" 2>/dev/null; then
     (cd "$tmp" && grep " $2\$" "$3" | sha256sum -c --quiet -) || die "checksum mismatch for $2"
   fi
 }
 
-install_bun() {
+# Each tool has a download_<tool> (run for all tools at once, see below) and an install_<tool> that uses the file.
+download_bun() {
   local tag; tag=$(latest_tag bun-v) || true
   [ -n "$tag" ] || die "no legacy bun release found in $REPO"
-  say "bun ($tag)"
   fetch "$tag" bun-linux-x64-legacy.tgz SHA256SUMS
+  echo "$tag" > "$tmp/bun.tag"
+}
+install_bun() {
+  say "bun ($(cat "$tmp/bun.tag"))"
   tar -xzf "$tmp/bun-linux-x64-legacy.tgz" -C "$tmp"
   install -m755 "$tmp/package/bin/bun" "$BIN/bun"
   ln -sf bun "$BIN/bunx"
   "$BIN/bun" --version
 }
 
-install_opencode() {
+download_opencode() {
   local tag; tag=$(latest_tag opencode-v) || true
   [ -n "$tag" ] || die "no legacy opencode release found in $REPO"
-  say "opencode ($tag)"
   fetch "$tag" opencode-linux-x64-legacy.tar.gz opencode-SHA256SUMS
+  echo "$tag" > "$tmp/opencode.tag"
+}
+install_opencode() {
+  say "opencode ($(cat "$tmp/opencode.tag"))"
   tar -xzf "$tmp/opencode-linux-x64-legacy.tar.gz" -C "$tmp"
   install -m755 "$tmp/opencode" "$BIN/opencode"
   # `opencode upgrade` would fetch the official build (SSE4.2/AVX2): keep its update check quiet.
   "$BIN/opencode" --version
 }
 
-install_cline() {
+download_cline() {
   local tag; tag=$(latest_tag cline-v) || true
   [ -n "$tag" ] || die "no legacy cline release found in $REPO"
-  say "cline ($tag)"
   fetch "$tag" cline-linux-x64-legacy.tar.gz cline-SHA256SUMS
+  echo "$tag" > "$tmp/cline.tag"
+}
+install_cline() {
+  say "cline ($(cat "$tmp/cline.tag"))"
   rm -rf "$SHARE/cline" && mkdir -p "$SHARE/cline"
   tar -xzf "$tmp/cline-linux-x64-legacy.tar.gz" -C "$SHARE/cline"
   ln -sf "$SHARE/cline/cli-linux-x64/bin/cline" "$BIN/cline"
@@ -112,14 +122,18 @@ probe_rc() {
 # Antigravity CLI is closed source, so it cannot be rebuilt. If the official binary runs here, use it directly;
 # if it dies with an illegal instruction (it needs SSE4.1/SSE4.2/POPCNT), run it through QEMU's user-mode
 # emulator, which provides those instructions in software. The binary itself is the official, unmodified one.
-install_agy() {
-  local ver dir=$SHARE/agy
+download_agy() {
+  local ver
   ver=$(curl -fsSL "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/latest" |
     grep -o '"tag_name": *"[^"]*"' | head -1 | cut -d'"' -f4)
   [ -n "$ver" ] || die "could not find the latest Antigravity CLI release"
-  say "Antigravity CLI ($ver, official build)"
-  curl -fL --retry 3 --progress-bar -o "$tmp/agy.tar.gz" \
+  curl -fsSL --retry 3 -o "$tmp/agy.tar.gz" \
     "https://github.com/google-antigravity/antigravity-cli/releases/download/$ver/agy_cli_linux_x64.tar.gz"
+  echo "$ver" > "$tmp/agy.tag"
+}
+install_agy() {
+  local dir=$SHARE/agy
+  say "Antigravity CLI ($(cat "$tmp/agy.tag"), official build)"
   rm -rf "$dir" && mkdir -p "$dir"
   tar -xzf "$tmp/agy.tar.gz" -C "$dir"
   [ -x "$dir/antigravity" ] || die "unexpected Antigravity archive layout"
@@ -148,6 +162,23 @@ EOF
     "$BIN/agy" --version || die "agy did not start even under QEMU; please open an issue at https://github.com/$REPO"
   fi
 }
+
+# Download everything at the same time, then install one by one.
+for i in "${!tools[@]}"; do
+  case "${tools[$i]}" in
+    antigravity) tools[i]=agy ;;
+    bun | opencode | cline | agy) ;;
+    *) die "unknown tool '${tools[$i]}' (choose from: bun opencode cline agy)" ;;
+  esac
+done
+say "downloading ${tools[*]} (all at once)"
+curl -fsSL -o "$tmp/releases.json" "https://api.github.com/repos/$REPO/releases?per_page=100" ||
+  die "could not list the releases of $REPO"
+pids=()
+for t in "${tools[@]}"; do "download_$t" & pids+=($!); done
+failed=0
+for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+[ $failed = 0 ] || die "a download failed (see above); check the connection and run this again"
 
 for t in "${tools[@]}"; do
   case "$t" in

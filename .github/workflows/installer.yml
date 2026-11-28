@@ -1,0 +1,27 @@
+name: 5. Installer
+
+# Runs install.sh for real (it downloads the newest builds from this repository's releases, all at once) and checks
+# that each command starts. Run it after publishing new builds too.
+on:
+  push:
+    paths: [install.sh, .github/workflows/installer.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install bun, opencode and cline
+        run: |
+          set -euo pipefail
+          export LEGACY_BIN_DIR="$RUNNER_TEMP/bin" LEGACY_SHARE_DIR="$RUNNER_TEMP/share" HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          time bash install.sh bun opencode cline
+          "$LEGACY_BIN_DIR/bun" --version
+          OPENCODE_DISABLE_AUTOUPDATE=1 "$LEGACY_BIN_DIR/opencode" --version
+          CLINE_NO_AUTO_UPDATE=1 "$LEGACY_BIN_DIR/cline" --version
