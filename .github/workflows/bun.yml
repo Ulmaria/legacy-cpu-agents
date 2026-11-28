@@ -69,7 +69,11 @@ jobs:
             echo "::warning::$IMAGE is gone from ghcr.io; building the toolchain from WebKit's Dockerfile"
             mkdir -p "$RUNNER_TEMP/toolchain"
             curl -fsSL -o "$RUNNER_TEMP/toolchain/Dockerfile" "https://raw.githubusercontent.com/oven-sh/WebKit/$SHA/Dockerfile"
-            docker buildx build --platform linux/amd64 --target base --load -t "$mirror" "$RUNNER_TEMP/toolchain"
+            # The ICU version is the one lane setting `base` takes (icu/source.json, as .github/scripts/lanes.mjs reads it).
+            curl -fsSL -o "$RUNNER_TEMP/icu.json" "https://raw.githubusercontent.com/oven-sh/WebKit/$SHA/icu/source.json"
+            docker buildx build --platform linux/amd64 --target base --load -t "$mirror" \
+              --build-arg "ICU_VERSION=$(jq -r .version "$RUNNER_TEMP/icu.json")" \
+              --build-arg "ICU_SHA256=$(jq -r .sha256 "$RUNNER_TEMP/icu.json")" "$RUNNER_TEMP/toolchain"
             docker push -q "$mirror" || echo "::warning::could not keep a copy at $mirror"
             use=$mirror
           fi
