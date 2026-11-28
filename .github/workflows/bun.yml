@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  packages: write   # to keep a copy of the toolchain image
 
 env:
   VERSION: ${{ inputs.bun_version }}
@@ -47,6 +48,32 @@ jobs:
           gh release download "autobuild-$sha" -R "$GITHUB_REPOSITORY" -p toolchain-image.txt -D "$RUNNER_TEMP" || {
             echo "::error::No legacy WebKit release autobuild-$sha. Run workflow '1. WebKit' for Bun $VERSION first."; exit 1; }
           echo "image=$(cat "$RUNNER_TEMP/toolchain-image.txt")" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # oven-sh removes old toolchain images from ghcr.io. Use theirs while it exists, else our copy, else build
+      # the `base` stage of oven-sh/WebKit's Dockerfile at the pinned commit (it needs no other file) and keep a copy.
+      - name: Toolchain image
+        id: toolchain
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.webkit.outputs.image }}
+          SHA: ${{ steps.webkit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mirror="ghcr.io/${GITHUB_REPOSITORY,,}-toolchain:${IMAGE##*:}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin || true
+          if docker pull -q "$IMAGE"; then
+            use=$IMAGE
+          elif docker pull -q "$mirror"; then
+            use=$mirror
+          else
+            echo "::warning::$IMAGE is gone from ghcr.io; building the toolchain from WebKit's Dockerfile"
+            mkdir -p "$RUNNER_TEMP/toolchain"
+            curl -fsSL -o "$RUNNER_TEMP/toolchain/Dockerfile" "https://raw.githubusercontent.com/oven-sh/WebKit/$SHA/Dockerfile"
+            docker buildx build --platform linux/amd64 --target base --load -t "$mirror" "$RUNNER_TEMP/toolchain"
+            docker push -q "$mirror" || echo "::warning::could not keep a copy at $mirror"
+            use=$mirror
+          fi
+          echo "image=$use" >> "$GITHUB_OUTPUT"
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
@@ -62,7 +89,7 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP/ccache:/ccache" \
             -e BUN_SRC="$GITHUB_WORKSPACE/bun" -e BUN_BOOTSTRAP_VERSION="$VERSION" -e CCACHE_DIR=/ccache \
             -e BUN_WEBKIT_RELEASE_BASE="https://github.com/$GITHUB_REPOSITORY/releases/download" \
-            "${{ steps.webkit.outputs.image }}" bash "$GITHUB_WORKSPACE/legacy/ci/build-bun.sh"
+            "${{ steps.toolchain.outputs.image }}" bash "$GITHUB_WORKSPACE/legacy/ci/build-bun.sh"
           sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE/bun/build" "$RUNNER_TEMP/ccache"
       - name: Save ccache
         if: always()
