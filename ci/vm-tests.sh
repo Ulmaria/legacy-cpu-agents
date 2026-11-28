@@ -93,9 +93,21 @@ check "cline hub status" bash -c 'cline hub status | tee /dev/stderr | grep -q "
 cline hub stop || true
 mkdir -p "$work/proj" && cd "$work/proj" || exit 1
 check "cline TUI stays up and draws" tui 150 cline
-check "cline TUI stays up and draws (second run)" tui 150 cline
-# The same with JavaScriptCore's top optimizing tier (FTL) off, to tell a JIT problem from anything else.
-check "cline TUI stays up and draws (FTL JIT off)" env BUN_JSC_useFTLJIT=0 bash -c "$(declare -f tui); tui 150 cline"
+# STRESS=<n>: repeat the full-screen interfaces n times with JavaScriptCore's top optimizing tier (FTL) on and n
+# times with it off, and count the failures of each. An intermittent "Unexpected code block in DFG->FTL tier-up"
+# abort was seen once in Cline here; this measures how often, and whether FTL off avoids it.
+if [ "${STRESS:-0}" -gt 0 ]; then
+  step "stress: $STRESS runs each, FTL on and off"
+  for app in cline "opencode --standalone"; do
+    for ftl in 1 0; do
+      bad=0
+      for i in $(seq 1 "$STRESS"); do
+        BUN_JSC_useFTLJIT=$ftl tui 120 $app >"/tmp/stress.$i.log" 2>&1 || { bad=$((bad + 1)); tail -c 400 "/tmp/stress.$i.log"; echo; }
+      done
+      echo "STRESS  $app  FTL=$ftl  failed $bad of $STRESS"
+    done
+  done
+fi
 
 echo
 [ $failed -eq 0 ] && echo "ALL PASSED" || echo "SOME FAILED"

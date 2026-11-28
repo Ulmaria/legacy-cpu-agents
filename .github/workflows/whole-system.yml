@@ -12,6 +12,9 @@ on:
         # QEMU's Conroe and Opteron_G2 models leave out CMPXCHG16B, which the real chips have.
         description: "QEMU CPU model (Conroe,+cx16 = Core 2 / Pentium Dual-Core; Opteron_G2,+cx16 = Athlon 64 X2)"
         default: "Conroe,+cx16"
+      stress:
+        description: "Repeat the full-screen interfaces this many times with the FTL JIT on and off (0 = no)"
+        default: "0"
 
 permissions:
   contents: read
@@ -19,7 +22,7 @@ permissions:
 jobs:
   vm:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       CPU: ${{ inputs.cpu }}
     steps:
@@ -88,7 +91,7 @@ jobs:
           "$RUNNER_TEMP/vm" "GITHUB_TOKEN=$GH_TOKEN bash /tmp/install.sh bun opencode cline"
       - name: Use every tool on the emulated CPU
         run: |
-          "$RUNNER_TEMP/vm" 'bash /tmp/vm-tests.sh'
+          "$RUNNER_TEMP/vm" "STRESS=${{ inputs.stress }} bash /tmp/vm-tests.sh"
       - name: No process anywhere in the VM hit an illegal instruction
         if: always()
         run: |
