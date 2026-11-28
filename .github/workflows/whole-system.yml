@@ -9,8 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       cpu:
-        description: "QEMU CPU model (Conroe = Core 2 / Pentium Dual-Core, Opteron_G2 = Athlon 64 X2)"
-        default: "Conroe"
+        # QEMU's Conroe and Opteron_G2 models leave out CMPXCHG16B, which the real chips have.
+        description: "QEMU CPU model (Conroe,+cx16 = Core 2 / Pentium Dual-Core; Opteron_G2,+cx16 = Athlon 64 X2)"
+        default: "Conroe,+cx16"
 
 permissions:
   contents: read
