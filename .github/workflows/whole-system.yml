@@ -10,7 +10,7 @@ on:
     inputs:
       cpu:
         # QEMU's Conroe and Opteron_G2 models leave out CMPXCHG16B, which the real chips have.
-        description: "QEMU CPU model (Conroe,+cx16 = Core 2 / Pentium Dual-Core; Opteron_G2,+cx16 = Athlon 64 X2)"
+        description: "QEMU CPU model (Conroe,+cx16 = Core 2 / Pentium Dual-Core; Opteron_G2,+cx16 = Athlon 64 X2; max = modern, for comparison)"
         default: "Conroe,+cx16"
       stress:
         description: "Repeat the full-screen interfaces this many times with the FTL JIT on and off (0 = no)"
@@ -63,6 +63,7 @@ jobs:
           done
           "$RUNNER_TEMP/vm" 'cloud-init status --wait >/dev/null 2>&1 || true; grep -m1 "model name" /proc/cpuinfo; uname -r'
       - name: The VM's CPU really lacks SSE4.1, SSE4.2, POPCNT and AVX
+        if: inputs.cpu != 'max'   # 'max' is the comparison run on a modern emulated CPU
         run: |
           set -euo pipefail
           flags=$("$RUNNER_TEMP/vm" 'grep -m1 ^flags /proc/cpuinfo')
@@ -72,6 +73,7 @@ jobs:
           done
           grep -qw cx16 <<<"$flags"
       - name: Control — the official bun must die with an illegal instruction here
+        if: inputs.cpu != 'max'   # 'max' is the comparison run on a modern emulated CPU
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/vm" 'sudo apt-get update -qq && sudo apt-get install -y -qq unzip >/dev/null

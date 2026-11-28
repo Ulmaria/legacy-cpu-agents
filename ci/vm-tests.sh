@@ -42,7 +42,7 @@ if [ "${STRESS:-0}" -gt 0 ]; then
         if ! BUN_JSC_useFTLJIT=$ftl timeout 120 "$app" --version >/tmp/stress.log 2>&1; then
           bad=$((bad + 1))
           grep -q 'tier-up' /tmp/stress.log && aborts=$((aborts + 1))
-          [ $bad -le 2 ] && head -c 300 /tmp/stress.log && echo
+          [ $bad -le 3 ] && { grep -aE 'panic|error|Segmentation|tier-up|Illegal|abort' /tmp/stress.log | head -5; tail -c 500 /tmp/stress.log; echo; }
         fi
       done
       echo "STRESS  $app  FTL=$ftl  failed $bad of $STRESS (tier-up aborts: $aborts)"
