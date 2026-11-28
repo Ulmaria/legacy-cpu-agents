@@ -1,0 +1,102 @@
+name: 6. Whole system on an emulated Core 2
+
+# The other workflows run each program under QEMU's user-mode emulation, which does not follow a program into the
+# other programs it starts (opencode 2.x starts opencode-pty, Cline starts its hub...): those ran on the CI machine's
+# own modern CPU. Here a whole Linux system runs on an emulated Core 2 (QEMU system emulation without KVM, so every
+# instruction of every process is checked), install.sh installs the published builds in it, and the kernel log is
+# searched for "invalid opcode" from any process.
+on:
+  workflow_dispatch:
+    inputs:
+      cpu:
+        description: "QEMU CPU model (Conroe = Core 2 / Pentium Dual-Core, Opteron_G2 = Athlon 64 X2)"
+        default: "Conroe"
+
+permissions:
+  contents: read
+
+jobs:
+  vm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CPU: ${{ inputs.cpu }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils
+      - name: Start an Ubuntu VM on the emulated CPU
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o base.img https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+          qemu-img create -q -f qcow2 -b base.img -F qcow2 disk.qcow2 20G
+          ssh-keygen -q -t ed25519 -N '' -f key
+          cat > user-data <<EOF
+          #cloud-config
+          users:
+            - name: tester
+              sudo: ALL=(ALL) NOPASSWD:ALL
+              shell: /bin/bash
+              ssh_authorized_keys:
+                - $(cat key.pub)
+          EOF
+          cloud-localds seed.img user-data
+          # No KVM: TCG executes (and checks) every instruction against the CPU model.
+          qemu-system-x86_64 -accel tcg,thread=multi -cpu "$CPU" -smp 4 -m 6144 -display none \
+            -drive file=disk.qcow2,if=virtio -drive file=seed.img,if=virtio,format=raw \
+            -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 \
+            -serial file:serial.log -daemonize
+          cat > "$RUNNER_TEMP/vm" <<EOF
+          #!/bin/sh
+          exec ssh -q -p 2222 -i "$RUNNER_TEMP/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o ConnectTimeout=10 -o ServerAliveInterval=15 tester@127.0.0.1 "\$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/vm"
+          for i in $(seq 1 120); do
+            if "$RUNNER_TEMP/vm" true 2>/dev/null; then echo "VM is up after about $((i * 10)) s"; break; fi
+            sleep 10
+          done
+          "$RUNNER_TEMP/vm" 'cloud-init status --wait >/dev/null 2>&1 || true; grep -m1 "model name" /proc/cpuinfo; uname -r'
+      - name: The VM's CPU really lacks SSE4.1, SSE4.2, POPCNT and AVX
+        run: |
+          set -euo pipefail
+          flags=$("$RUNNER_TEMP/vm" 'grep -m1 ^flags /proc/cpuinfo')
+          echo "$flags"
+          for f in sse4_1 sse4_2 popcnt avx avx2; do
+            ! grep -qw "$f" <<<"$flags" || { echo "::error::the emulated CPU has $f"; exit 1; }
+          done
+          grep -qw cx16 <<<"$flags"
+      - name: Control — the official bun must die with an illegal instruction here
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/vm" 'sudo apt-get update -qq && sudo apt-get install -y -qq unzip >/dev/null
+            curl -fsSL -o /tmp/official.zip https://github.com/oven-sh/bun/releases/latest/download/bun-linux-x64-baseline.zip
+            unzip -q -o /tmp/official.zip -d /tmp/official
+            rc=0; /tmp/official/bun-linux-x64-baseline/bun --version >/dev/null 2>&1 || rc=$?
+            echo "official bun exit $rc"; [ $rc -eq 132 ]
+            sudo dmesg | grep -i "invalid opcode" | tail -2
+            sudo dmesg -C'
+      - name: Run install.sh in the VM (bun, opencode, cline)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scp -q -P 2222 -i "$RUNNER_TEMP/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            install.sh ci/vm-tests.sh tester@127.0.0.1:/tmp/
+          "$RUNNER_TEMP/vm" "GITHUB_TOKEN=$GH_TOKEN bash /tmp/install.sh bun opencode cline"
+      - name: Use every tool on the emulated CPU
+        run: |
+          "$RUNNER_TEMP/vm" 'bash /tmp/vm-tests.sh'
+      - name: No process anywhere in the VM hit an illegal instruction
+        if: always()
+        run: |
+          set -uo pipefail
+          "$RUNNER_TEMP/vm" 'sudo dmesg' > "$RUNNER_TEMP/dmesg.txt" || true
+          if grep -i 'invalid opcode' "$RUNNER_TEMP/dmesg.txt"; then
+            echo "::error::a process was killed by an illegal instruction (see above)"; exit 1
+          fi
+          echo "kernel log: no invalid opcode"
+      - name: Serial console (on failure)
+        if: failure()
+        run: tail -60 "$RUNNER_TEMP/serial.log" || true
