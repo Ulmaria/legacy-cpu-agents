@@ -172,8 +172,11 @@ for i in "${!tools[@]}"; do
   esac
 done
 say "downloading ${tools[*]} (all at once)"
-curl -fsSL -o "$tmp/releases.json" "https://api.github.com/repos/$REPO/releases?per_page=100" ||
-  die "could not list the releases of $REPO"
+# GitHub limits anonymous API calls per address (shared addresses run out); a token in GITHUB_TOKEN lifts that.
+auth=()
+[ -z "${GITHUB_TOKEN:-}" ] || auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+curl -fsSL --retry 3 "${auth[@]}" -o "$tmp/releases.json" "https://api.github.com/repos/$REPO/releases?per_page=100" ||
+  die "could not list the releases of $REPO (GitHub may be limiting this address: try again in a few minutes)"
 pids=()
 for t in "${tools[@]}"; do "download_$t" & pids+=($!); done
 failed=0

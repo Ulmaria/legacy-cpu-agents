@@ -17,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install bun, opencode and cline
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           export LEGACY_BIN_DIR="$RUNNER_TEMP/bin" LEGACY_SHARE_DIR="$RUNNER_TEMP/share" HOME="$RUNNER_TEMP/home"
