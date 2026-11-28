@@ -181,6 +181,16 @@ jobs:
             grep -q 'cat /proc/sys/kernel/hostname' "$f" || { echo "patch did not apply to $f"; exit 1; }
             echo "patched $f"
           done
+      # Cline's build refuses to run when its bundled license notices were written for another Bun version
+      # (3.0.76 ships them for Bun 1.4.2). Its own script rewrites them for the Bun that is running.
+      - name: Refresh the Bun license notices for this Bun
+        working-directory: cline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f scripts/third-party-notices/update-bun-runtime.ts ]; then
+            bun scripts/third-party-notices/update-bun-runtime.ts
+          fi
       - name: Build (apps/cli/script/build.ts --single)
         working-directory: cline/apps/cli
         run: |
