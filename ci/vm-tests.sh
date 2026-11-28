@@ -73,8 +73,18 @@ else
   echo "FAIL  opencode-pty not found in its package"; failed=1
 fi
 
+step "opencode: background service (a separate process the full-screen interface talks to)"
+check "opencode service start" timeout 300 opencode service start
+sleep 30
+check "opencode service status" timeout 120 opencode service status
+find "$HOME/.local/share/opencode" "$HOME/.local/state/opencode" -name '*.log' 2>/dev/null | head -5 | while read -r f; do
+  echo "--- $f"; tail -25 "$f"
+done
+
 step "opencode: full-screen interface"
-check "opencode TUI stays up and draws" tui 150 opencode
+check "opencode TUI stays up and draws (background service)" tui 150 opencode
+check "opencode TUI stays up and draws (--standalone)" tui 150 opencode --standalone
+timeout 120 opencode service stop || true
 
 step "cline: hub daemon and full-screen interface"
 check "cline hub start" cline hub start
@@ -83,6 +93,9 @@ check "cline hub status" bash -c 'cline hub status | tee /dev/stderr | grep -q "
 cline hub stop || true
 mkdir -p "$work/proj" && cd "$work/proj" || exit 1
 check "cline TUI stays up and draws" tui 150 cline
+check "cline TUI stays up and draws (second run)" tui 150 cline
+# The same with JavaScriptCore's top optimizing tier (FTL) off, to tell a JIT problem from anything else.
+check "cline TUI stays up and draws (FTL JIT off)" env BUN_JSC_useFTLJIT=0 bash -c "$(declare -f tui); tui 150 cline"
 
 echo
 [ $failed -eq 0 ] && echo "ALL PASSED" || echo "SOME FAILED"
